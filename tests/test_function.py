@@ -10,7 +10,10 @@ def normalize_email(email):
     """
     Нормализует email адрес: приводит к нижнему регистру и убирает пробелы
     """
-    return email.lower().strip()
+    if not email:
+        return ""
+    return str(email).lower().strip()
+
 
 # 2. Сокращенная версия тела письма
 
@@ -26,6 +29,7 @@ def shorten_email_body(body):
 
     return body[:10] + "..."
 
+
 # 3. Очистка текста письма
 
 def clean_body_text(body: str) -> str:
@@ -33,6 +37,7 @@ def clean_body_text(body: str) -> str:
     Заменяет табы и переводы строк на пробелы.
     """
     return body.replace('\t', ' ').replace('\n', ' ')
+
 
 # 4. Формирование итогового текста письма
 
@@ -44,7 +49,15 @@ def build_sent_text(email: dict) -> str:
     Тема: {subject}, дата {date}
     {clean_body}
     """
-    return f"Кому: {email.get('recipient', '')}, от {email.get('sender', '')}\nТема: {email.get('subject', '')}, дата {email.get('date', '')}\n{email.get('body', '')}"
+    # Используем правильные ключи для доступа к данным
+    recipient = email.get('recipient', email.get('to', ''))
+    sender = email.get('sender', email.get('from', ''))
+    subject = email.get('subject', '')
+    date_val = email.get('date', email.get('sent_date', ''))
+    body = email.get('body', '')
+
+    return f"Кому: {recipient}, от {sender}\nТема: {subject}, дата {date_val}\n{body}"
+
 
 # 5. Проверка пустоты темы и тела
 
@@ -60,6 +73,7 @@ def check_email_completeness(email_data):
 
     return bool(subject) and bool(body)
 
+
 # 6. Маска email отправителя
 
 def mask_sender_email(login: str, domain: str) -> str:
@@ -67,6 +81,7 @@ def mask_sender_email(login: str, domain: str) -> str:
     Возвращает маску email: первые 2 символа логина + "***@" + домен.
     """
     return login[:2] + "***@" + domain
+
 
 # 7. Создать функцию, которая проверит корректности email адресов. Адрес считается корректным, если:
 # содержит символ @;
@@ -81,6 +96,8 @@ def get_correct_email(email_list: list[str]) -> list[str]:
         email for email in email_list
         if '@' in email and any(email.endswith(domain) for domain in valid_domains)
     ]
+
+
 # 8. Создание словаря письма
 
 def create_email(sender: str, recipient: str, subject: str, body: str) -> dict:
@@ -95,6 +112,7 @@ def create_email(sender: str, recipient: str, subject: str, body: str) -> dict:
         'body': body
     }
 
+
 # 9. Добавление даты отправки
 
 def add_send_date(email: dict) -> dict:
@@ -103,6 +121,7 @@ def add_send_date(email: dict) -> dict:
     """
     email["date"] = date.today().isoformat()
     return email
+
 
 # 10. Получение логина и домена
 
@@ -129,7 +148,7 @@ def prepare_emails_for_sending(recipients: List[str], subject: str, message: str
         """Проверка корректности email"""
         if not email or not isinstance(email, str):
             return False
-        email = email.strip()
+        email = email.strip().lower()
         return ('@' in email and
                 any(email.endswith(domain) for domain in ['.com', '.ru', '.net', '.org']))
 
@@ -167,8 +186,10 @@ def prepare_emails_for_sending(recipients: List[str], subject: str, message: str
     message_normalized = message.strip()
 
     # Шаг 6: Создать письмо для каждого получателя
-
-    email_dict = create_email(sender_normalized, message_normalized)
+    emails = []
+    for recipient in final_recipients:
+        email_dict = create_email(sender_normalized, recipient, subject_normalized, message_normalized)
+        emails.append(email_dict)
 
     # Шаг 7: Добавить дату отправки
     current_date = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -198,7 +219,8 @@ def prepare_emails_for_sending(recipients: List[str], subject: str, message: str
     # Шаг 10: Сформировать итоговый текст письма
     prepared_emails = []
 
-    for recipient in final_recipients:
+    for email in emails:
+        recipient = email['recipient']
         email_data = {
             'to': recipient,
             'from': sender_normalized,
@@ -209,17 +231,61 @@ def prepare_emails_for_sending(recipients: List[str], subject: str, message: str
             'sent_date': current_date,
             'status': 'ready_to_send',
             'email_text': f"""
-    Кому: {recipient}
-    От: {masked_sender}
-    Тема: {subject_normalized}
-    Дата: {current_date}
+Кому: {recipient}
+От: {masked_sender}
+Тема: {subject_normalized}
+Дата: {current_date}
 
-    {message_normalized}
+{message_normalized}
 
-    ---
-    Это письмо было подготовлено для отправки.
-    """
+---
+Это письмо было подготовлено для отправки.
+"""
         }
         prepared_emails.append(email_data)
 
     return prepared_emails
+
+
+# Тестирование
+test_emails = [
+    # Корректные адреса
+    "user@gmail.com",
+    "admin@company.ru",
+    "test_123@service.net",
+    "Example.User@domain.com",
+    "default@study.com",
+    " hello@corp.ru ",
+    "user@site.NET",
+    "user@domain.coM",
+    "user.name@domain.ru",
+    # Некорректные адреса
+    "usergmail.com",  # нет @
+    "user@domain",  # нет домена верхнего уровня
+    "user@domain.org",  # .org не входит в допустимые домены функции
+    "@mail.ru",  # нет логина
+    "name@.com",  # нет домена
+    "name@domain.comm",  # неверный домен
+    "",  # пустая строка
+    " ",  # только пробел
+]
+
+result = prepare_emails_for_sending(
+    recipients=test_emails,
+    subject="Important Update",
+    message="Dear user,\n\nPlease be informed about the latest updates to our service.\n\nBest regards,\nSupport Team",
+    sender="test@test.com"
+)
+
+print(f"Подготовлено {len(result)} писем для отправки:")
+for i, email in enumerate(result[:9], 1):
+    print(f"\nПисьмо {i}:")
+    print(f"Получатель: {email['to']}")
+    print(f"От: {email['from']}")
+    print(f"Тема: {email['subject']}")
+    print(f"Сообщение: {email['body']}")
+    print(f"Дата: {email['sent_date']}")
+    print(f"Статус: {email['status']}")
+
+    print("-" * 50)
+
